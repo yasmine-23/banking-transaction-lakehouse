@@ -1,0 +1,67 @@
+name: PostgreSQL source check
+
+on:
+  push:
+    branches:
+      - feat/reconciliation-reference-data
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-source:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: banking
+          POSTGRES_USER: banking
+          POSTGRES_PASSWORD: local_ci_only
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U banking -d banking"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Create table and verify reference deliveries
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          run_psql() {
+            docker exec -i "$POSTGRES_CONTAINER" \
+              psql -X -U banking -d banking -v ON_ERROR_STOP=1 "$@"
+          }
+
+          run_psql -f - < sql/01_create_transaction_deliveries.sql
+
+          run_psql -c 'COPY public.transaction_deliveries
+            (delivery_id, event_id, account_id, event_type, amount_cents,
+             original_event_id, event_at, received_at)
+            FROM STDIN WITH (FORMAT csv, HEADER true)' \
+            < data/reference/transaction_events.csv
+
+          run_psql <<'SQL'
+          SELECT delivery_id, event_id, event_type, amount_cents
+          FROM public.transaction_deliveries
+          ORDER BY received_at;
+
+          DO $$
+          BEGIN
+              IF (SELECT count(*) FROM public.transaction_deliveries) <> 4 THEN
+                  RAISE EXCEPTION 'Expected 4 deliveries';
+              END IF;
+
+              IF (SELECT count(*) FROM public.transaction_deliveries
+                  WHERE event_id = 'pay_001') <> 2 THEN
+                  RAISE EXCEPTION 'Expected 2 deliveries for pay_001';
+              END IF;
+          END;
+          $$;
+          SQL
