@@ -65,3 +65,27 @@ jobs:
           END;
           $$;
           SQL
+
+      - name: Enable logical decoding for Debezium
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" \
+            psql -U banking -d banking -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET wal_level = 'logical';"
+
+          docker restart "$POSTGRES_CONTAINER"
+
+          for attempt in {1..30}; do
+            if docker exec "$POSTGRES_CONTAINER" \
+              pg_isready -h 127.0.0.1 -U banking -d banking; then
+              break
+            fi
+            sleep 2
+          done
+
+          wal_level=$(docker exec "$POSTGRES_CONTAINER" \
+            psql -X -U banking -d banking -At -c "SHOW wal_level;")
+
+          echo "wal_level=$wal_level"
+          test "$wal_level" = logical
