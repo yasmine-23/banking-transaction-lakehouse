@@ -1,0 +1,9 @@
+reconciliation_status,transaction_type,transaction_count,fraud_count,flagged_count
+consistent,CASH_IN,1399251,0,0
+consistent,CASH_OUT,2237496,4116,0
+consistent,DEBIT,41432,0,0
+consistent,PAYMENT,2151495,0,0
+consistent,TRANSFER,532892,4081,0
+source_balance_exception,CASH_IN,33,0,0
+source_balance_exception,CASH_OUT,4,0,0
+source_balance_exception,TRANSFER,17,16,16

@@ -1,0 +1,3 @@
+amount_quality_status,transaction_count,fraud_count,flagged_count
+valid_positive_amount,6362604,8197,16
+zero_amount,16,16,0
