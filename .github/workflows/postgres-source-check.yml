@@ -262,3 +262,36 @@ jobs:
 
           echo "Events received in Kafka: $record_count"
           test "$record_count" -eq 4
+
+      - name: Verify a live PostgreSQL change in Kafka
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" \
+            psql -X -U banking -d banking -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO public.transaction_deliveries
+                (delivery_id, event_id, account_id, event_type, amount_cents,
+                 original_event_id, event_at, received_at)
+                VALUES
+                ('delivery_005', 'pay_003', 'acct_001', 'payment', 2500,
+                 NULL, '2026-12-03T09:00:00Z', '2026-12-03T09:01:00Z');"
+
+          records=$(timeout 45s docker exec banking-kafka \
+            /opt/kafka/bin/kafka-console-consumer.sh \
+            --bootstrap-server banking-kafka:9092 \
+            --topic banking.public.transaction_deliveries \
+            --from-beginning \
+            --max-messages 5 \
+            --timeout-ms 30000 2>/dev/null)
+
+          printf '%s\n' "$records"
+
+          record_count=$(printf '%s\n' "$records" \
+            | awk 'NF { count++ } END { print count+0 }')
+
+          echo "Total events received: $record_count"
+          test "$record_count" -eq 5
+
+          live_event=$(printf '%s\n' "$records" | tail -n 1)
+          echo "$live_event" | grep -Fq '"delivery_id":"delivery_005"'
+          echo "$live_event" | grep -Fq '"op":"c"'
