@@ -26,7 +26,7 @@ deliveries with Debezium and publishes them to Kafka. These CDC records are not
 
 currently consumed by the PaySim batch lakehouse.
 
-
+**Démo on ligne :** [Ouvrir le tableau de bord Streamlit](https://banking-transaction-lakehouse-ntgvkadpvsx4osdrxx3n4z.streamlit.app/)
 
 ## Architecture
 
