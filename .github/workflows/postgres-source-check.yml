@@ -89,3 +89,26 @@ jobs:
 
           echo "wal_level=$wal_level"
           test "$wal_level" = logical
+
+      - name: Create and verify the transaction publication
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          run_psql() {
+            docker exec -i "$POSTGRES_CONTAINER" \
+              psql -X -U banking -d banking -v ON_ERROR_STOP=1 "$@"
+          }
+
+          run_psql -f - < sql/02_create_transaction_publication.sql
+
+          publication_table=$(run_psql -At -c "
+            SELECT t.schemaname || '.' || t.tablename
+            FROM pg_publication_tables AS t
+            JOIN pg_publication AS p USING (pubname)
+            WHERE t.pubname = 'banking_transactions_publication'
+              AND p.pubinsert
+              AND NOT (p.pubupdate OR p.pubdelete OR p.pubtruncate);
+          ")
+
+          echo "Published table: $publication_table"
+          test "$publication_table" = public.transaction_deliveries
