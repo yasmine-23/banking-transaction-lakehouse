@@ -157,3 +157,21 @@ jobs:
           fi
 
           kafka_topics --list | grep -Fx "$topic"
+
+      - name: Grant PostgreSQL replication access
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" \
+            psql -X -U banking -d banking -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE banking WITH REPLICATION;"
+
+          replication_enabled=$(docker exec "$POSTGRES_CONTAINER" \
+            psql -X -U banking -d banking -At -c "
+              SELECT rolreplication
+              FROM pg_roles
+              WHERE rolname = 'banking';
+            ")
+
+          echo "Replication enabled: $replication_enabled"
+          test "$replication_enabled" = t
