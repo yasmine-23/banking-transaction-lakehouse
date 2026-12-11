@@ -138,19 +138,19 @@ jobs:
             apache/kafka:4.1.2
 
           kafka_topics() {
-            docker exec banking-kafka /opt/kafka/bin/kafka-topics.sh \
+            timeout 20s docker exec banking-kafka /opt/kafka/bin/kafka-topics.sh \
               --bootstrap-server banking-kafka:9092 "$@"
           }
 
           topic=banking.public.transaction_deliveries
           for attempt in {1..15}; do
-            if timeout 8s kafka_topics --list >/dev/null 2>&1; then
+            if kafka_topics --list >/dev/null 2>&1; then
               break
             fi
             sleep 2
           done
 
-          if ! timeout 20s kafka_topics --create --if-not-exists \
+          if ! kafka_topics --create --if-not-exists \
             --topic "$topic" --partitions 1 --replication-factor 1; then
             docker logs --tail 80 banking-kafka
             exit 1
