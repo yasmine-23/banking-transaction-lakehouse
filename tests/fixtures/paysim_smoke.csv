@@ -1,0 +1,5 @@
+step,type,amount,nameOrig,oldbalanceOrg,newbalanceOrig,nameDest,oldbalanceDest,newbalanceDest,isFraud,isFlaggedFraud
+1,PAYMENT,10.00,C101,100.00,90.00,M201,0.00,0.00,0,0
+1,CASH_IN,5.00,C102,20.00,25.00,M202,0.00,0.00,0,0
+1,TRANSFER,7.00,C103,7.00,7.00,C104,0.00,7.00,1,1
+1,CASH_OUT,0.00,C105,0.00,0.00,C106,0.00,0.00,1,0

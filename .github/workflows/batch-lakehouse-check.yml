@@ -1,0 +1,67 @@
+name: Batch lakehouse smoke check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  batch-smoke-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install DuckDB
+        run: python -m pip install --no-cache-dir duckdb==2.0.1
+
+      - name: Build Bronze, Silver, and Gold from the fixture
+        run: python scripts/run_lakehouse.py --source tests/fixtures/paysim_smoke.csv
+
+      - name: Verify the generated lakehouse layers
+        run: |
+          python - <<'PY'
+          import duckdb
+
+          with duckdb.connect() as con:
+              bronze_count = con.execute("""
+                  SELECT COUNT(*)
+                  FROM read_parquet('data/lake/bronze/paysim_transactions.parquet')
+              """).fetchone()[0]
+
+              silver = con.execute("""
+                  SELECT
+                      COUNT(*),
+                      SUM(CASE WHEN amount_quality_status = 'zero_amount' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN origin_balance_reconciliation_status = 'source_balance_exception' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN is_fraud THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN is_flagged_fraud THEN 1 ELSE 0 END)
+                  FROM read_parquet('data/lake/silver/paysim_transactions.parquet')
+              """).fetchone()
+
+              gold = con.execute("""
+                  SELECT
+                      COUNT(*),
+                      SUM(transaction_count),
+                      SUM(fraud_transaction_count),
+                      SUM(flagged_transaction_count),
+                      SUM(balance_exception_count),
+                      SUM(zero_amount_count)
+                  FROM read_parquet('data/lake/gold/transaction_metrics_by_step_type.parquet')
+              """).fetchone()
+
+          assert bronze_count == 4, f"Bronze expected 4 rows, got {bronze_count}"
+          assert silver == (4, 1, 1, 2, 1), f"Unexpected Silver metrics: {silver}"
+          assert gold == (4, 4, 2, 1, 1, 1), f"Unexpected Gold metrics: {gold}"
+
+          print("PASS: Bronze, Silver, and Gold match the expected fixture results.")
+          PY

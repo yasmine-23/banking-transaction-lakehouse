@@ -1,0 +1,5 @@
+delivery_id,event_id,account_id,event_type,amount_cents,original_event_id,event_at,received_at
+delivery_001,pay_001,acct_001,payment,10000,,2026-12-02T09:00:00Z,2026-12-02T09:01:00Z
+delivery_002,pay_001,acct_001,payment,10000,,2026-12-02T09:00:00Z,2026-12-02T09:02:00Z
+delivery_003,rev_001,acct_001,reversal,10000,pay_001,2026-12-02T10:00:00Z,2026-12-02T10:01:00Z
+delivery_004,pay_002,acct_001,payment,4000,,2026-12-01T17:00:00Z,2026-12-02T11:00:00Z
