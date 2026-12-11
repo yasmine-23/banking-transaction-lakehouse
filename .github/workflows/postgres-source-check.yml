@@ -112,3 +112,48 @@ jobs:
 
           echo "Published table: $publication_table"
           test "$publication_table" = public.transaction_deliveries
+
+      - name: Start Kafka and create the transaction topic
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          network=$(docker inspect --format \
+            '{{range $name, $config := .NetworkSettings.Networks}}{{$name}}{{end}}' \
+            "$POSTGRES_CONTAINER")
+
+          docker run -d --name banking-kafka \
+            --network "$network" \
+            -e CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qk \
+            -e KAFKA_NODE_ID=1 \
+            -e KAFKA_PROCESS_ROLES=broker,controller \
+            -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 \
+            -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://banking-kafka:9092 \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT \
+            -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+            -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
+            -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@banking-kafka:9093 \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+            -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+            -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+            apache/kafka:4.1.2
+
+          kafka_topics() {
+            docker exec banking-kafka /opt/kafka/bin/kafka-topics.sh \
+              --bootstrap-server banking-kafka:9092 "$@"
+          }
+
+          topic=banking.public.transaction_deliveries
+          for attempt in {1..15}; do
+            if timeout 8s kafka_topics --list >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          if ! timeout 20s kafka_topics --create --if-not-exists \
+            --topic "$topic" --partitions 1 --replication-factor 1; then
+            docker logs --tail 80 banking-kafka
+            exit 1
+          fi
+
+          kafka_topics --list | grep -Fx "$topic"
