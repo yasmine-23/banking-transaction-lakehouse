@@ -175,3 +175,90 @@ jobs:
 
           echo "Replication enabled: $replication_enabled"
           test "$replication_enabled" = t
+
+      - name: Capture PostgreSQL transactions with Debezium
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          network=$(docker inspect --format \
+            '{{range $name, $config := .NetworkSettings.Networks}}{{$name}}{{end}}' \
+            "$POSTGRES_CONTAINER")
+
+          docker run -d --name banking-debezium \
+            --network "$network" \
+            -p 8083:8083 \
+            -e BOOTSTRAP_SERVERS=banking-kafka:9092 \
+            -e GROUP_ID=1 \
+            -e CONFIG_STORAGE_TOPIC=banking_connect_configs \
+            -e OFFSET_STORAGE_TOPIC=banking_connect_offsets \
+            -e STATUS_STORAGE_TOPIC=banking_connect_status \
+            -e CONFIG_STORAGE_REPLICATION_FACTOR=1 \
+            -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
+            -e STATUS_STORAGE_REPLICATION_FACTOR=1 \
+            quay.io/debezium/connect:3.5.2.Final
+
+          for attempt in {1..60}; do
+            if curl --fail --silent http://localhost:8083/connectors >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl --fail --silent http://localhost:8083/connectors >/dev/null
+
+          curl --fail --silent --show-error \
+            -X POST http://localhost:8083/connectors \
+            -H "Content-Type: application/json" \
+            --data-binary @- <<'JSON'
+          {
+            "name": "banking-postgres-connector",
+            "config": {
+              "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+              "tasks.max": "1",
+              "database.hostname": "postgres",
+              "database.port": "5432",
+              "database.user": "banking",
+              "database.password": "local_ci_only",
+              "database.dbname": "banking",
+              "topic.prefix": "banking",
+              "plugin.name": "pgoutput",
+              "slot.name": "banking_transaction_slot",
+              "publication.name": "banking_transactions_publication",
+              "publication.autocreate.mode": "disabled",
+              "table.include.list": "public.transaction_deliveries",
+              "snapshot.mode": "initial"
+            }
+          }
+          JSON
+
+          for attempt in {1..60}; do
+            connector_status=$(curl --fail --silent \
+              http://localhost:8083/connectors/banking-postgres-connector/status || true)
+
+            running_states=$(printf '%s' "$connector_status" \
+              | grep -o '"state":"RUNNING"' | wc -l | tr -d ' ')
+
+            if [ "$running_states" -ge 2 ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          echo "$connector_status"
+          test "$running_states" -ge 2
+
+          records=$(timeout 45s docker exec banking-kafka \
+            /opt/kafka/bin/kafka-console-consumer.sh \
+            --bootstrap-server banking-kafka:9092 \
+            --topic banking.public.transaction_deliveries \
+            --from-beginning \
+            --max-messages 4 \
+            --timeout-ms 30000 2>/dev/null)
+
+          printf '%s\n' "$records"
+
+          record_count=$(printf '%s\n' "$records" \
+            | awk 'NF { count++ } END { print count+0 }')
+
+          echo "Events received in Kafka: $record_count"
+          test "$record_count" -eq 4
