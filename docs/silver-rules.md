@@ -2,8 +2,14 @@
 
 ## Source
 
-The Silver layer is built from the Bronze Parquet file created from the PaySim
-CSV dataset. The source contains 6,362,620 transactions.
+The Silver layer is built from the Bronze layer created from the PaySim CSV dataset.
+The source contains 6,362,620 transactions.
+
+The Bronze step enforces the schema of the CSV: the 11 expected columns, in order, with
+fixed types. A file with other columns, or a non-numeric amount, stops the pipeline before
+anything is written. All three layers are stored as Iceberg tables
+(`bronze.paysim_transactions`, `silver.paysim_transactions` and
+`gold.transaction_metrics_by_step_type`).
 
 ## Row retention
 

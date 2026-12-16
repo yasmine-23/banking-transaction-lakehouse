@@ -3,9 +3,9 @@ name: PostgreSQL source check
 on:
   push:
     branches:
-      - feat/reconciliation-reference-data
       - main
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -295,3 +295,27 @@ jobs:
           live_event=$(printf '%s\n' "$records" | tail -n 1)
           echo "$live_event" | grep -Fq '"delivery_id":"delivery_005"'
           echo "$live_event" | grep -Fq '"op":"c"'
+
+          # Keep the messages for the reconciliation step below.
+          printf '%s\n' "$records" > "$RUNNER_TEMP/kafka_deliveries.jsonl"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install reconciliation dependencies
+        run: python -m pip install --no-cache-dir -r requirements-pipeline.txt
+
+      - name: Reconcile the balance from the Kafka messages
+        run: |
+          python scripts/reconcile_accounts.py \
+            --deliveries "$RUNNER_TEMP/kafka_deliveries.jsonl" \
+            --format debezium \
+            --as-of 2026-12-03T23:59:59Z \
+            --write-iceberg --lake-dir "$RUNNER_TEMP/lake" | tee "$RUNNER_TEMP/reconciliation.log"
+
+          # EUR 960.00 at the reference cutoff, and the late live insert (EUR 25) the next day.
+          grep -F "Deliveries read: 5" "$RUNNER_TEMP/reconciliation.log"
+          grep -F "calculated=96000 expected=96000 difference=0" "$RUNNER_TEMP/reconciliation.log"
+          grep -F "2026-12-03 23:59:59Z: calculated=93500" "$RUNNER_TEMP/reconciliation.log"

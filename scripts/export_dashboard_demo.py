@@ -1,65 +1,61 @@
+"""Export the CSV files of data/demo/ used by the deployed dashboard.
+
+    python scripts/export_dashboard_demo.py
+
+The account-reconciliation files are rebuilt from the reference scenario. The PaySim
+files are exported from the local Iceberg lake, so they need a previous run of
+scripts/run_lakehouse.py on the full dataset; they are left unchanged otherwise.
+"""
+import sys
 from pathlib import Path
 
 import duckdb
+import pyarrow.csv as pacsv
 
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-GOLD_FILE = PROJECT_DIR / "data" / "lake" / "gold" / "transaction_metrics_by_step_type.parquet"
-SILVER_FILE = PROJECT_DIR / "data" / "lake" / "silver" / "paysim_transactions.parquet"
-OUTPUT_DIR = PROJECT_DIR / "data" / "demo"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-queries = {
-    "gold_transaction_metrics.csv": f"""
-        SELECT *
-        FROM read_parquet('{GOLD_FILE.as_posix()}')
-    """,
-    "amount_quality_summary.csv": f"""
-        SELECT
-            amount_quality_status,
-            COUNT(*) AS transaction_count,
-            SUM(CASE WHEN is_fraud THEN 1 ELSE 0 END) AS fraud_count,
-            SUM(CASE WHEN is_flagged_fraud THEN 1 ELSE 0 END) AS flagged_count
-        FROM read_parquet('{SILVER_FILE.as_posix()}')
-        GROUP BY amount_quality_status
-        ORDER BY amount_quality_status
-    """,
-    "balance_summary.csv": f"""
-        SELECT
-            origin_balance_reconciliation_status AS reconciliation_status,
-            transaction_type,
-            COUNT(*) AS transaction_count,
-            SUM(CASE WHEN is_fraud THEN 1 ELSE 0 END) AS fraud_count,
-            SUM(CASE WHEN is_flagged_fraud THEN 1 ELSE 0 END) AS flagged_count
-        FROM read_parquet('{SILVER_FILE.as_posix()}')
-        GROUP BY reconciliation_status, transaction_type
-        ORDER BY reconciliation_status, transaction_type
-    """,
-    "reconciliation_exceptions.csv": f"""
-        SELECT
-            step,
-            transaction_type,
-            origin_account_id,
-            destination_account_id,
-            amount,
-            origin_balance_before,
-            origin_balance_after,
-            expected_origin_balance_after,
-            origin_balance_variance,
-            is_fraud,
-            is_flagged_fraud
-        FROM read_parquet('{SILVER_FILE.as_posix()}')
-        WHERE origin_balance_reconciliation_status = 'source_balance_exception'
-        ORDER BY step, transaction_type
-    """,
+from lakehouse import catalog as iceberg
+from lakehouse.reconciliation import read_reference, reconcile
+
+LAKE_DIR = ROOT / "data" / "lake"
+OUTPUT_DIR = ROOT / "data" / "demo"
+
+PAYSIM_TABLES = {
+    "gold_transaction_metrics.csv": "gold.transaction_metrics_by_step_type",
+    "amount_quality_summary.csv": "gold.amount_quality_summary",
+    "balance_summary.csv": "gold.balance_summary",
+    "reconciliation_exceptions.csv": "gold.reconciliation_exceptions",
 }
 
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-with duckdb.connect() as con:
-    for filename, query in queries.items():
-        output_path = (OUTPUT_DIR / filename).as_posix().replace("'", "''")
-        con.execute(
-            f"COPY ({query}) TO '{output_path}' (HEADER, DELIMITER ',')"
-        )
-        print(f"Créé : data/demo/{filename}")
+def export_paysim_tables() -> None:
+    if not iceberg.catalog_exists(LAKE_DIR):
+        print("Aucun lac local : les fichiers PaySim de data/demo/ restent inchangés.")
+        return
+    catalog = iceberg.open_catalog(LAKE_DIR)
+    with duckdb.connect() as con:
+        for filename, identifier in PAYSIM_TABLES.items():
+            table = iceberg.read_table(catalog, identifier)
+            output_path = (OUTPUT_DIR / filename).as_posix().replace("'", "''")
+            con.register("export_source", table)
+            con.execute(
+                f"COPY (SELECT * FROM export_source) TO '{output_path}' (HEADER, DELIMITER ',')"
+            )
+            con.unregister("export_source")
+            print(f"Créé : data/demo/{filename}")
 
-print("Export terminé.")
+
+def export_reconciliation_demo() -> None:
+    result = reconcile(read_reference())
+    pacsv.write_csv(result.event_outcomes, OUTPUT_DIR / "account_event_outcomes.csv")
+    pacsv.write_csv(result.account_balances, OUTPUT_DIR / "account_balance_reconciliation.csv")
+    print("Créé : data/demo/account_event_outcomes.csv")
+    print("Créé : data/demo/account_balance_reconciliation.csv")
+
+
+if __name__ == "__main__":
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    export_paysim_tables()
+    export_reconciliation_demo()
+    print("Export terminé.")

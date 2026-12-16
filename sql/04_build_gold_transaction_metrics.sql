@@ -27,8 +27,8 @@ COPY (
             100.0 * SUM(CASE WHEN is_fraud THEN 1 ELSE 0 END) / COUNT(*)
             AS DECIMAL(9, 4)
         ) AS fraud_rate_pct
-    FROM read_parquet('data/lake/silver/paysim_transactions.parquet')
+    FROM read_parquet('{{SILVER_FILE}}')
     GROUP BY step, transaction_type
 )
-TO 'data/lake/gold/transaction_metrics_by_step_type.parquet'
+TO '{{GOLD_FILE}}'
 (FORMAT PARQUET, COMPRESSION ZSTD);

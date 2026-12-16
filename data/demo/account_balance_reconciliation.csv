@@ -1,0 +1,2 @@
+"account_id","as_of","currency","opening_balance_cents","calculated_balance_cents","expected_balance_cents","difference_cents","applied_event_count","pending_event_count","review_event_count","reconciliation_status"
+"acct_001",2026-12-02 23:59:59.000000Z,"EUR",100000,96000,96000,0,3,0,0,"matched"

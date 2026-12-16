@@ -1,0 +1,4 @@
+"event_id","account_id","event_type","amount_cents","original_event_id","event_at","delivery_count","status","signed_amount_cents"
+"pay_002","acct_001","payment",4000,,2026-12-01 17:00:00.000000Z,1,"applied",-4000
+"pay_001","acct_001","payment",10000,,2026-12-02 09:00:00.000000Z,2,"applied",-10000
+"rev_001","acct_001","reversal",10000,"pay_001",2026-12-02 10:00:00.000000Z,1,"applied",10000
