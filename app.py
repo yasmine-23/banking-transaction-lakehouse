@@ -1,8 +1,8 @@
 import streamlit as st
 
+from account_reconciliation_page import render as render_account_reconciliation
 from dashboard_data import (
     load_amount_quality_summary,
-    load_balance_summary,
     load_gold,
     load_reconciliation_exceptions,
 )
@@ -60,13 +60,16 @@ with st.sidebar:
         default=all_types,
         key="filter_transaction_types",
     )
-    selected_steps = st.slider(
-        "Plage de steps",
-        min_value=min_step,
-        max_value=max_step,
-        value=(min_step, max_step),
-        key="filter_step_range",
-    )
+    if min_step < max_step:
+        selected_steps = st.slider(
+            "Plage de steps",
+            min_value=min_step,
+            max_value=max_step,
+            value=(min_step, max_step),
+            key="filter_step_range",
+        )
+    else:  # a slider needs two different bounds (small test datasets have one step)
+        st.caption(f"Un seul step dans les données : {min_step}.")
 
     st.caption(
         "Les filtres s’appliquent aux pages d’analyse. "
@@ -242,7 +245,7 @@ def page_reconciliation():
         & exceptions["step"].between(selected_steps[0], selected_steps[1])
     ]
 
-    st.title("Rapprochement des soldes")
+    st.title("Contrôle des soldes PaySim")
     st.caption(
         "Un écart de solde est un résultat du contrôle source ; "
         "il ne prouve pas à lui seul une fraude."
@@ -388,29 +391,30 @@ def page_architecture():
     stages = st.columns(4)
     stage_content = [
         ("Source", "CSV PaySim\n6 362 620 lignes"),
-        ("Bronze", "Parquet brut\n177,3 Mo"),
-        ("Silver", "Colonnes standardisées\nRègles de qualité et soldes"),
-        ("Gold", "2 729 agrégats\nPar step et type"),
+        ("Bronze", "Table Iceberg\nSchéma imposé"),
+        ("Silver", "Table Iceberg\nRègles de qualité et soldes"),
+        ("Gold", "Table Iceberg\n2 729 agrégats par step et type"),
     ]
     for column, (title, description) in zip(stages, stage_content):
-        with column:
-            with st.container(border=True):
-                st.markdown(f"### {title}")
-                st.write(description)
+        with column, st.container(border=True):
+            st.markdown(f"### {title}")
+            st.write(description)
 
-    st.subheader("Flux CDC PostgreSQL vers Kafka")
+    st.subheader("Flux CDC et rapprochement de comptes")
     st.markdown(
-        "`PostgreSQL` → `Publication logique` → `Debezium` → `Kafka`"
+        "`PostgreSQL` → `Publication logique` → `Debezium` → `Kafka` → "
+        "`Rapprochement` → `Tables Iceberg`"
     )
     st.write(
-        "Le workflow GitHub Actions vérifie le snapshot initial et "
-        "la capture d’un nouvel insert dans le topic Kafka."
+        "Le workflow GitHub Actions vérifie le snapshot initial et la capture d’un "
+        "nouvel insert, puis relit le topic Kafka et calcule le solde du compte : "
+        "960,00 € attendus au 2 décembre."
     )
 
     st.warning(
-        "Le tableau de bord utilise les agrégats Gold issus du lot PaySim. "
-        "Le scénario PostgreSQL → Debezium → Kafka est un test CDC séparé "
-        "avec des transactions synthétiques."
+        "Les deux flux utilisent des données différentes : le lot PaySim (6,4 millions "
+        "de transactions de mobile money) et le scénario bancaire synthétique "
+        "du rapprochement de comptes."
     )
 
     st.subheader("Règles importantes")
@@ -428,7 +432,13 @@ def page_architecture():
 overview_page = st.Page(page_overview, title="Vue générale", icon="📊")
 fraud_page = st.Page(page_fraud, title="Analyse des fraudes", icon="🔎")
 reconciliation_page = st.Page(
-    page_reconciliation, title="Rapprochement", icon="⚖️"
+    page_reconciliation, title="Soldes PaySim", icon="⚖️"
+)
+account_reconciliation_page = st.Page(
+    render_account_reconciliation,
+    title="Rapprochement de comptes",
+    icon="🏦",
+    url_path="rapprochement-de-comptes",
 )
 quality_page = st.Page(page_quality, title="Qualité des données", icon="🧹")
 architecture_page = st.Page(
@@ -441,6 +451,7 @@ navigation = st.navigation(
             overview_page,
             fraud_page,
             reconciliation_page,
+            account_reconciliation_page,
             quality_page,
         ],
         "PROJET": [architecture_page],

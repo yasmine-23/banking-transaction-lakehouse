@@ -21,7 +21,7 @@ COPY (
             source_file,
             ingested_at,
             batch_id
-        FROM read_parquet('data/lake/bronze/paysim_transactions.parquet')
+        FROM read_parquet('{{BRONZE_FILE}}')
     ),
     reconciled AS (
         SELECT
@@ -58,5 +58,5 @@ COPY (
         END AS origin_balance_reconciliation_status
     FROM reconciled
 )
-TO 'data/lake/silver/paysim_transactions.parquet'
+TO '{{SILVER_FILE}}'
 (FORMAT PARQUET, COMPRESSION ZSTD);
